@@ -1,0 +1,68 @@
+name: QA E2E - GastroCore Lab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: Navegador para execução manual
+        required: true
+        default: all
+        type: choice
+        options: [all, chromium, firefox, webkit]
+  schedule:
+    - cron: '0 9 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Playwright / ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ github.event_name == 'workflow_dispatch' && inputs.browser != 'all' && fromJSON(format('["{0}"]', inputs.browser)) || fromJSON('["chromium", "firefox", "webkit"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Run E2E tests
+        env:
+          CI: true
+          BASE_URL: https://lab.gastrocore.cesic.com.br
+        run: npx playwright test --project=${{ matrix.browser }}
+      - name: Publish HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Add test summary
+        if: always()
+        run: |
+          echo "## Playwright - GastroCore Lab" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Navegador: **${{ matrix.browser }}**" >> "$GITHUB_STEP_SUMMARY"
+          echo "Os resultados detalhados estão no Artifact playwright-report-${{ matrix.browser }}." >> "$GITHUB_STEP_SUMMARY"
